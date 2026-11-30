@@ -67,6 +67,9 @@ function lovable() {
     headers: { "Lovable-API-Key": apiKey, "X-Lovable-AIG-SDK": "vercel-ai-sdk" },
   }).responses(MODEL);
 }
+/** Keep Gemini quick: little "thinking", and give up after 30 s so the app falls back instead of hanging. */
+const GEMINI_OPTIONS = { openai: { reasoningEffort: "low" }, gemini: { reasoningEffort: "low" } } as const;
+const AI_TIMEOUT_MS = 30_000;
 const LOVABLE_OPTIONS = {
   openai: { forceReasoning: true, reasoningEffort: "low", reasoningSummary: "auto", store: false, include: ["reasoning.encrypted_content"] },
 } as const;
@@ -91,14 +94,14 @@ function toMap(out: Raw, items: Item[]): Map<number, Classification> {
 async function classifyWithGemini(prompt: string, items: Item[]) {
   const model = gemini();
   if (!model) return null;
-  const { text } = await generateText({ model, instructions: INSTRUCTIONS + JSON_ONLY, prompt, maxRetries: 1, temperature: 0 });
+  const { text } = await generateText({ model, instructions: INSTRUCTIONS + JSON_ONLY, prompt, maxRetries: 0, temperature: 0, timeout: AI_TIMEOUT_MS, providerOptions: GEMINI_OPTIONS });
   return toMap(parseJsonLoose(text) as Raw, items);
 }
 
 async function classifyWithLovable(prompt: string, items: Item[]) {
   const model = lovable();
   if (!model) return null;
-  const result = streamText({ model, instructions: INSTRUCTIONS, prompt, output: Output.object({ schema }), providerOptions: LOVABLE_OPTIONS });
+  const result = streamText({ model, instructions: INSTRUCTIONS, prompt, output: Output.object({ schema }), providerOptions: LOVABLE_OPTIONS, timeout: { totalMs: AI_TIMEOUT_MS } });
   let out: Raw;
   try {
     out = (await result.output) as Raw;
@@ -141,7 +144,7 @@ export async function answerQuestion(question: string, facts: string): Promise<{
   const g = gemini();
   if (g) {
     try {
-      const { text } = await generateText({ model: g, instructions: ASSISTANT_INSTRUCTIONS, prompt, maxRetries: 1, temperature: 0.2 });
+      const { text } = await generateText({ model: g, instructions: ASSISTANT_INSTRUCTIONS, prompt, maxRetries: 0, temperature: 0.2, timeout: AI_TIMEOUT_MS, providerOptions: GEMINI_OPTIONS });
       if (text.trim()) return { answer: text.trim(), source: "Gemini" };
     } catch (e) {
       console.error("Gemini assistant failed:", e instanceof Error ? e.message : e);
@@ -150,7 +153,7 @@ export async function answerQuestion(question: string, facts: string): Promise<{
   const l = lovable();
   if (l) {
     try {
-      const { text } = await generateText({ model: l, instructions: ASSISTANT_INSTRUCTIONS, prompt, providerOptions: LOVABLE_OPTIONS });
+      const { text } = await generateText({ model: l, instructions: ASSISTANT_INSTRUCTIONS, prompt, providerOptions: LOVABLE_OPTIONS, timeout: AI_TIMEOUT_MS });
       if (text.trim()) return { answer: text.trim(), source: "Lovable AI" };
     } catch (e) {
       console.error("Lovable assistant failed:", e instanceof Error ? e.message : e);
