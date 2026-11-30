@@ -96,11 +96,17 @@ export function parseDate(v: unknown): [string | null, boolean] {
     const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000);
     return [ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()), true];
   }
-  const s = String(v).trim();
+  const raw = String(v).trim();
+  // Accept common export styles: "Wed, 28 Jan 2026", "28th January 2026", "28/01/2026 10:30", "28-01-2026 10:30:45 AM".
+  const s = raw
+    .replace(/^(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+/i, "")
+    .replace(/(\d)(st|nd|rd|th)\b/gi, "$1")
+    .replace(/,?\s+\d{1,2}:\d{2}(:\d{2})?(\s*[ap]\.?m\.?)?$/i, "")
+    .trim();
   let m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/);
   if (m) {
     const r = ymd(+m[1]!, +m[2]!, +m[3]!);
-    return [r, r !== s];
+    return [r, r !== raw];
   }
   m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})$/);
   if (m) return [ymd(+m[3]!, +m[2]!, +m[1]!), true]; // Indian DD/MM/YYYY

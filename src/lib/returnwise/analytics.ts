@@ -1,5 +1,5 @@
 import { MIN_ORDER_LINES_FOR_PROBLEMATIC, PRIORITY_HIGH_SHARE, PRIORITY_MEDIUM_SHARE } from "./config";
-import { NO_REASON, UNCLASSIFIED } from "./reasons";
+import { NO_REASON, UNCLASSIFIED, UNCLEAR } from "./reasons";
 
 export interface Line {
   /** Pseudonymous order reference: same value for every line of the same order. */
@@ -125,6 +125,7 @@ function productAction(theme: string | null, issue: string | null): string {
   if (!theme) return "No returns recorded — keep monitoring.";
   if (theme === NO_REASON) return "Check the platform return reports: buyers gave no reason for most returns.";
   if (theme === UNCLASSIFIED) return "Check the return comments for this product manually.";
+  if (theme === UNCLEAR) return "Buyers' comments were too vague: check the platform return reports for this product.";
   return `Check why buyers report "${issue ?? theme}" for this product.`;
 }
 
@@ -225,6 +226,7 @@ export function recommendations(lines: Line[]): Recommendation[] {
     let action: string;
     if (reason === NO_REASON) action = `Check the platform return reports for ${topProds.join(" and ")}: buyers gave no reason for these returns.`;
     else if (reason === UNCLASSIFIED) action = `Check these return comments manually for ${topProds.join(" and ")}.`;
+    else if (reason === UNCLEAR) action = `Buyers' comments were too vague for these returns: check the platform return reports for ${topProds.join(" and ")}, or ask buyers for a clearer reason.`;
     else action = `Check ${topProds.join(" and ")} for ${issues.join(" and ")}.`;
     return {
       reason,

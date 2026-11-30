@@ -126,7 +126,7 @@ function UploadPage() {
                 <FileSpreadsheet className={`mt-0.5 h-4 w-4 shrink-0 ${r.ok ? "text-success" : "text-destructive"}`} />
                 <span>
                   <span className="font-semibold">{r.name}</span>{" — "}
-                  {r.ok ? `${r.stats.valid} valid rows, ${r.stats.duplicates} duplicates removed, ${r.stats.rejected} rejected.` : (
+                  {r.ok ? `${r.stats.valid} valid rows, ${r.stats.duplicates} duplicates removed, ${r.stats.rejected} rejected.${r.sheets && r.sheets.length > 1 ? ` Read ${r.sheets.length} sheets: ${r.sheets.join(", ")}.` : ""}${r.skippedSheets?.length ? ` Skipped (not in template format): ${r.skippedSheets.join(", ")}.` : ""}` : (
                     <span className="text-destructive">{r.error}{r.templateMismatch && <> <button type="button" className="font-semibold underline" onClick={downloadTemplate}>Download the ReturnWise template</button></>}</span>
                   )}
                 </span>

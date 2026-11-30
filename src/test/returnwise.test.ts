@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NO_REASON, reasonKey, resolveReason, scrubPII, UNCLASSIFIED } from "@/lib/returnwise/reasons";
+import { keywordClassify, needsAi, NO_REASON, reasonKey, resolveReason, scrubPII, UNCLASSIFIED, UNCLEAR } from "@/lib/returnwise/reasons";
 import { priorityFor, recommendations } from "@/lib/returnwise/analytics";
 import { cleanRows, mapHeaders, parseDate, REQUIRED_COLUMNS } from "@/lib/returnwise/cleaning";
 import { filterMonth, kpis, netUnitPrice, topProblematic, type Line } from "@/lib/returnwise/analytics";
@@ -50,7 +50,9 @@ describe("ReturnWise rules", () => {
     const cache = new Map([[reasonKey("Size Chota", "Fashion"), { issue_label: "Size too small", theme: "Size & fit", confidence: "high" as const }]]);
     expect(resolveReason("  ", "Fashion", cache).theme).toBe(NO_REASON);
     expect(resolveReason("size  chota", "fashion", cache).issue_label).toBe("Size too small");
-    expect(resolveReason("kharab", "Fashion", cache).theme).toBe(UNCLASSIFIED);
+    // Without an AI result the keyword backup fills in; text it can't place stays Unclassified.
+    expect(resolveReason("kharab", "Fashion", cache).theme).toBe("Defective product");
+    expect(resolveReason("zxqv lorem", "Fashion", cache).theme).toBe(UNCLASSIFIED);
   });
   it("return rate colours: green below 10%, amber 10-20%, red above 20%", () => {
     expect(rateTone(0.099)).toBe("good");
@@ -134,4 +136,41 @@ describe("ReturnWise rules", () => {
     expect(deletionNotice(exp, now)).toBe("Data will be deleted on 11 Nov 2026, 3:09 pm (23h left)");
   });
   it("shortens the Session ID for the header", () => expect(shortId("abcdefghijklmnopqrstuvwxyz")).toBe("abcdef…wxyz"));
+
+  it("keyword backup classifies common reasons when AI is unavailable", () => {
+    const t = (x: string) => keywordClassify(x)?.theme ?? UNCLASSIFIED;
+    expect(t("Size is too small")).toBe("Size & fit");
+    expect(t("size chota hai")).toBe("Size & fit");
+    expect(t("Not cooling properly, milk spoiled")).toBe("Defective product");
+    expect(t("cooling nhi ho rha")).toBe("Defective product");
+    expect(t("fridge cooling aagala")).toBe("Defective product");
+    expect(t("फ्रिज ठंडा नहीं करता")).toBe("Defective product");
+    expect(t("delivred with big dant on door")).toBe("Damaged in delivery");
+    expect(t("Product is NOT damaged, just didn't like the colour")).toBe("Changed mind");
+    expect(t("Received single door model, ordered double door")).toBe("Wrong item sent");
+    expect(t("Delivery took 18 days")).toBe("Late delivery");
+    expect(t("Installation technician never came")).toBe("Installation & service");
+    expect(t("Colour is grey not silver as shown in photos")).toBe("Not as described");
+    expect(t("ok")).toBe(UNCLEAR);
+    expect(t("-")).toBe(UNCLEAR);
+    expect(t("🥵❄️❌")).toBe(UNCLEAR);
+    expect(keywordClassify("Size is too small")?.confidence).toBe("low");
+  });
+  it("only reasons without an AI result need AI (keyword results are never cached)", () => {
+    const cache = new Map([[reasonKey("not cooling", "Appliances"), { issue_label: "Not cooling", theme: "Defective product", confidence: "high" as const }]]);
+    expect(needsAi("Not  Cooling", "appliances", cache)).toBe(false);
+    expect(needsAi("size chota", "Appliances", cache)).toBe(true);
+    expect(needsAi("   ", "Appliances", cache)).toBe(false);
+  });
+  it("dates: accepts ordinals, weekdays and times; still rejects month-only", () => {
+    expect(parseDate("28th January 2026")[0]).toBe("2026-01-28");
+    expect(parseDate("January 28th, 2026")[0]).toBe("2026-01-28");
+    expect(parseDate("Wed, 28 Jan 2026")[0]).toBe("2026-01-28");
+    expect(parseDate("28/01/2026 10:30")[0]).toBe("2026-01-28");
+    expect(parseDate("28-01-2026 10:30:45 AM")[0]).toBe("2026-01-28");
+    expect(parseDate("2026-01-28T10:00:00+05:30")[0]).toBe("2026-01-28");
+    expect(parseDate("01/05/2026")[0]).toBe("2026-05-01");
+    expect(parseDate("January")[0]).toBeNull();
+    expect(parseDate("January 2026")[0]).toBeNull();
+  });
 });
