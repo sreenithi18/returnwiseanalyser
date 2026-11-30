@@ -7,6 +7,8 @@ import { generateDemoRows } from "@/lib/returnwise/demo";
 import { deletionNotice, fmtDate, inrShort, shortId } from "@/lib/returnwise/format";
 import { rateTone } from "@/lib/returnwise/colors";
 import { productStats } from "@/lib/returnwise/analytics";
+import { answerPreset, buildFacts, matchPreset } from "@/lib/returnwise/assistant";
+import { parseJsonLoose } from "@/lib/returnwise/ai.server";
 
 const base = { Platform: "amazon", Order_ID: "A1", Product_ID: "p1", Product_Name: " Kurti ", Product_Category: "Fashion", Order_Date: "05/10/2026", Price: 1000, Quantity: 2, Return_Status: "Returned", Returned_Quantity: 1, Discount_Applied: 10, Return_Reason: "size chota" };
 
@@ -172,5 +174,32 @@ describe("ReturnWise rules", () => {
     expect(parseDate("01/05/2026")[0]).toBe("2026-05-01");
     expect(parseDate("January")[0]).toBeNull();
     expect(parseDate("January 2026")[0]).toBeNull();
+  });
+
+  it("assistant: ready-made answers come from the data, typed questions map to the closest one", () => {
+    const L = (o: Partial<Line>): Line => ({
+      order_ref: "o", platform: "Amazon", product_id: "p1", product_name: "Kurti", category: "Fashion", order_date: "2026-10-05",
+      price: 1000, quantity: 1, discount: 0, payment_type: "Prepaid", returned: false, returned_qty: 0, reason_category: null, ...o,
+    });
+    const lines: Line[] = [
+      ...Array.from({ length: 10 }, (_, i) => L({ order_ref: "a" + i, payment_type: "COD", returned: i < 4, returned_qty: i < 4 ? 1 : 0, reason_category: i < 4 ? "Size & fit" : null, reason_label: i < 4 ? "Size too small" : null })),
+      ...Array.from({ length: 10 }, (_, i) => L({ order_ref: "b" + i, platform: "Flipkart", product_id: "p2", product_name: "Saree", returned: i < 1, returned_qty: i < 1 ? 1 : 0, reason_category: i < 1 ? "Damaged in delivery" : null })),
+    ];
+    expect(answerPreset("loss-product", lines)).toContain("Kurti");
+    expect(answerPreset("loss-product", lines)).toContain("Size too small");
+    expect(answerPreset("payment", lines)).toMatch(/^Yes/);
+    expect(answerPreset("platform", lines)).toMatch(/^Amazon has the highest/);
+    expect(answerPreset("fix-first", lines)).toContain("Size & fit");
+    expect(answerPreset("trend", lines)).toContain("no trend yet");
+    expect(matchPreset("do cod orders come back more?")).toBe("payment");
+    expect(matchPreset("is flipkart worse?")).toBe("platform");
+    expect(matchPreset("hello there")).toBeNull();
+    const facts = JSON.stringify(buildFacts(lines, lines, "all"));
+    expect(facts).not.toContain('"o"');
+    expect(facts).not.toContain("order_ref");
+  });
+  it("AI replies with code fences or extra text still parse", () => {
+    expect(parseJsonLoose('```json\n{"results":[{"id":0}]}\n```')).toEqual({ results: [{ id: 0 }] });
+    expect(parseJsonLoose('Here you go: {"results":[]} thanks')).toEqual({ results: [] });
   });
 });

@@ -35,3 +35,5 @@ use the editor.
 - Reason colours come from reasonColorMap(all lines) passed via AnalysisCtx.colors. Why: one fixed colour per theme across every chart and month.
 - ReturnWise orders: "Orders" = unique order_ref, "Order lines" = stored rows; order_ref is a session-salted hash of platform+Order_ID made in cleanRows. Why: counts must match across review, dashboard, products and PDF without storing real order IDs.
 - ReturnWise date/time display goes through src/lib/returnwise/format.ts (UI and PDF). Why: one consistent date format everywhere.
+- ReturnWise AI order (ai.server.ts): Gemini with the owner's GEMINI_API_KEY secret (optional GEMINI_MODEL; OpenAI-compatible endpoint, free tier) → Lovable AI Gateway → keyword backup. Why: classification and the assistant keep working when one allowance runs out; keys stay server-side.
+- "Ask ReturnWise" assistant (assistant.ts + AssistantPanel.tsx): ready-made questions are answered from the lines in the browser with no AI; typed questions go to askAssistant with buildFacts() aggregates only (no order refs or rows). Why: instant, free answers for the common questions; privacy for typed ones.

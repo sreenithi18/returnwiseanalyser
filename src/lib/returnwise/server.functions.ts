@@ -333,3 +333,19 @@ export const saveReport = createServerFn({ method: "POST" })
     if (error) throw new Error("Could not create the link");
     return { reportToken, expiresAt: s.expires_at };
   });
+
+/** "Ask ReturnWise" typed questions: the browser sends only aggregate facts it already shows the seller. */
+export const askAssistant = createServerFn({ method: "POST" })
+  .validator((i: { token: string; question: string; facts: string }) => {
+    const t = tokenInput(i);
+    if (typeof i.question !== "string" || !i.question.trim() || i.question.length > 400) throw new Error("Please ask a shorter question.");
+    if (typeof i.facts !== "string" || i.facts.length > 30_000) throw new Error("Invalid request");
+    return { ...t, question: i.question.trim(), facts: i.facts };
+  })
+  .handler(async ({ data }) => {
+    const db = await admin();
+    await requireSession(db, data.token);
+    const { answerQuestion } = await import("./ai.server");
+    const r = await answerQuestion(scrubPII(data.question), data.facts);
+    return r ? { ok: true as const, ...r } : { ok: false as const };
+  });

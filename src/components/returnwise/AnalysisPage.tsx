@@ -7,6 +7,7 @@ import { AI_UNAVAILABLE_MESSAGE } from "@/lib/returnwise/reasons";
 import { retryClassification } from "@/lib/returnwise/server.functions";
 import { Button } from "@/components/ui/button";
 import { AnalysisSkeleton, AppShell, SimpleShell, StateMessage } from "./AppShell";
+import { AssistantPanel } from "./AssistantPanel";
 import { reasonColorMap } from "@/lib/returnwise/colors";
 import { clearToken, getToken, isExpiredError, useLines, useMonth } from "@/lib/returnwise/client";
 import { filterMonth, monthsIn, type Line } from "@/lib/returnwise/analytics";
@@ -39,6 +40,7 @@ export function AnalysisPage({ children }: { children: (ctx: AnalysisCtx) => Rea
       {lines.length === 0
         ? <StateMessage title="No orders in this month" body="Pick another month from the dropdown." />
         : children({ all: data.lines, lines, month: m, info: data.info, months, colors: reasonColorMap(data.lines) })}
+      {lines.length > 0 && <AssistantPanel lines={lines} all={data.lines} month={m} />}
     </AppShell>
   );
 }
