@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { confirmAnalysis, getReview } from "@/lib/returnwise/server.functions";
 import { clearToken, isExpiredError, useToken } from "@/lib/returnwise/client";
 import { downloadProblems } from "@/lib/returnwise/excel-client";
+import { AI_UNAVAILABLE_MESSAGE } from "@/lib/returnwise/reasons";
 
 export const Route = createFileRoute("/review")({
   ssr: false,
@@ -44,7 +45,7 @@ function Review() {
     setBusy(true);
     try {
       const r = await confirmAnalysis({ data: { token: token! } });
-      if (!r.aiOk) toast.warning("AI classification is unavailable. Showing unclassified reasons.");
+      if (!r.aiOk) toast.warning(AI_UNAVAILABLE_MESSAGE);
       qc.invalidateQueries();
       navigate({ to: "/dashboard" });
     } catch (e) { toast.error(e instanceof Error ? e.message : "Could not continue"); }

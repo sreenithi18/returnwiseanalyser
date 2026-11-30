@@ -36,6 +36,7 @@ Texts may be English, Hinglish, or other Indian languages written in English let
 For every item return:
 - issue_label: the specific problem in short plain English (2-5 words), e.g. "Size too small", "Battery drains fast", "Box arrived crushed".
 - theme: a broad theme for charts, e.g. "Size & fit", "Defective product", "Damaged in delivery", "Wrong item sent", "Not as described", "Late delivery", "Changed mind". Use 4 to 10 themes for the whole dataset, chosen from the data itself. Reuse an existing theme whenever it fits; only add a new one when nothing fits.
+- Reuse an issue_label from existing_issue_labels whenever it describes the same problem (e.g. "not cooling properly" -> "Not cooling"); create a new label only for a genuinely different problem.
 - confidence: high, medium or low.
 Use the product category only as context (e.g. "small" means size for clothing, but may mean product size for electronics).
 Never invent a reason. If a text is meaningless or too vague (e.g. "ok", "personal", "-"), use issue_label "Unclear reason", theme "Unclear", confidence low.
@@ -44,7 +45,7 @@ Return exactly one result per input id.`;
 export class AiUnavailableError extends Error {}
 
 /** Classify one batch (up to 100). Only reason text and product category are sent. */
-export async function classifyBatch(items: Item[], existingThemes: string[]): Promise<Map<number, Classification>> {
+export async function classifyBatch(items: Item[], existingThemes: string[], existingLabels: string[] = []): Promise<Map<number, Classification>> {
   const apiKey = process.env["LOVABLE_API_KEY"];
   if (!apiKey) throw new AiUnavailableError("AI key missing");
   const provider = createOpenAI({
@@ -54,6 +55,7 @@ export async function classifyBatch(items: Item[], existingThemes: string[]): Pr
   });
   const prompt = JSON.stringify({
     existing_themes: existingThemes,
+    existing_issue_labels: existingLabels,
     items: items.map((i) => ({ id: i.id, text: i.text, category: i.category })),
   });
   try {

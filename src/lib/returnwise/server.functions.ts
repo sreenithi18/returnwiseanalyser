@@ -3,7 +3,7 @@ import { cleanRows, mapHeaders, projectRow, REQUIRED_COLUMNS, sha256, type Clean
 import { MAX_FILE_BYTES, MAX_FILES_PER_SESSION } from "./config";
 import { generateDemoRows } from "./demo";
 import type { Line } from "./analytics";
-import { AI_BATCH_SIZE, reasonKey, resolveReason, scrubPII, UNCLASSIFIED, type Classification } from "./reasons";
+import { AI_BATCH_SIZE, needsAi, reasonKey, resolveReason, scrubPII, type Classification } from "./reasons";
 
 type FileStat = CleanStats & { name: string };
 export interface SessionStats { files: FileStat[] }
@@ -89,16 +89,18 @@ async function classifySession(db: Db, sessionId: string): Promise<boolean> {
   if (!todo.size) return true;
   const { classifyBatch } = await import("./ai.server");
   const themes = new Set([...cache.values()].map((c) => c.theme));
+  const labels = new Set([...cache.values()].map((c) => c.issue_label));
   const entries = [...todo];
   let ok = true;
   for (let i = 0; i < entries.length; i += AI_BATCH_SIZE) {
     const batch = entries.slice(i, i + AI_BATCH_SIZE);
     try {
-      const res = await classifyBatch(batch.map(([, v], j) => ({ id: j, text: scrubPII(v.text).slice(0, 300), category: v.category })), [...themes]);
+      const res = await classifyBatch(batch.map(([, v], j) => ({ id: j, text: scrubPII(v.text).slice(0, 300), category: v.category })), [...themes], [...labels].slice(0, 200));
       const rows = batch.flatMap(([key], j) => {
         const c = res.get(j);
         if (!c) { ok = false; return []; }
         themes.add(c.theme);
+        labels.add(c.issue_label);
         return [{ session_id: sessionId, reason_key: key, ...c }];
       });
       if (rows.length) await db.from("rw_reason_cache").upsert(rows, { onConflict: "session_id,reason_key", ignoreDuplicates: true });
@@ -154,7 +156,7 @@ function looksLikeXlsx(bytes: Uint8Array): boolean {
 }
 
 export type UploadResult =
-  | { ok: true; name: string; stats: CleanStats }
+  | { ok: true; name: string; stats: CleanStats; sheets?: string[]; skippedSheets?: string[] }
   | { ok: false; name: string; error: string; missing?: string[]; templateMismatch?: boolean };
 
 export const uploadFile = createServerFn({ method: "POST" })
@@ -185,24 +187,32 @@ export const uploadFile = createServerFn({ method: "POST" })
     if (!looksLikeXlsx(bytes)) return { ok: false, name, error: "This is not a real Excel (.xlsx) file, even though the name ends in .xlsx." };
 
     const XLSX = await import("xlsx");
-    let rows: Record<string, unknown>[];
-    let headers: string[];
+    type Sheet = { sheet: string; rows: Record<string, unknown>[]; map: ReturnType<typeof mapHeaders>["map"]; missing: string[] };
+    const sheets: Sheet[] = [];
     try {
       const wb = XLSX.read(bytes, { type: "array", cellDates: true });
-      const ws = wb.Sheets[wb.SheetNames[0] ?? ""]!;
-      const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, blankrows: false });
-      headers = ((aoa[0] ?? []) as unknown[]).map((h) => String(h ?? "").trim());
-      rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: null, raw: true, blankrows: true });
+      for (const sheet of wb.SheetNames) {
+        const ws = wb.Sheets[sheet];
+        if (!ws) continue;
+        const aoa = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, blankrows: false });
+        const headers = ((aoa[0] ?? []) as unknown[]).map((h) => String(h ?? "").trim());
+        // Row keys are the raw header text; trim them too so "Platform " still matches "Platform".
+        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(ws, { defval: null, raw: true, blankrows: true })
+          .map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k.trim(), v])));
+        sheets.push({ sheet, rows, ...mapHeaders(headers) });
+      }
     } catch {
       return { ok: false, name, error: "Upload failed: the workbook could not be opened." };
     }
-    const { map, missing } = mapHeaders(headers);
-    if (missing.length === REQUIRED_COLUMNS.length) return { ok: false, name, error: "This file doesn't match the ReturnWise template.", missing, templateMismatch: true };
-    if (missing.length) return { ok: false, name, error: `Missing required column(s): ${missing.join(", ")}. This file was not processed.`, missing };
-    // Drop all non-standard columns before anything is saved.
-    const projected = rows.map((r) => projectRow(r, map));
-    rows = [];
-    if (!projected.length) return { ok: false, name, error: "The file has no data rows." };
+    // Every sheet that has all template columns is read (e.g. one sheet per platform); other sheets such as notes are skipped.
+    const usable = sheets.filter((sh) => !sh.missing.length && sh.rows.length);
+    if (!usable.length) {
+      const best = [...sheets].sort((a, b) => a.missing.length - b.missing.length)[0];
+      const missing = (best?.missing ?? [...REQUIRED_COLUMNS]) as typeof REQUIRED_COLUMNS;
+      if (missing.length === REQUIRED_COLUMNS.length) return { ok: false, name, error: "This file doesn't match the ReturnWise template.", missing, templateMismatch: true };
+      if (missing.length) return { ok: false, name, error: `Missing required column(s): ${missing.join(", ")}. This file was not processed.`, missing };
+      return { ok: false, name, error: "The file has no data rows." };
+    }
 
     const seen = new Set<string>();
     for (let from = 0; ; from += 1000) {
@@ -210,15 +220,26 @@ export const uploadFile = createServerFn({ method: "POST" })
       keys?.forEach((k) => seen.add(k.dedupe_key));
       if (!keys || keys.length < 1000) break;
     }
-    const { clean, problems, stats } = await cleanRows(projected, seen, 2, s.id);
-    await insertClean(db, s.id, clean);
-    await insertProblems(db, s.id, name, problems);
+    const total: CleanStats = { uploaded: 0, valid: 0, duplicates: 0, corrected: 0, rejected: 0, flagged: 0 };
+    const fileStats: Record<string, string | number>[] = [];
+    for (const sh of usable) {
+      // Drop all non-standard columns before anything is saved.
+      const projected = sh.rows.map((r) => projectRow(r, sh.map));
+      sh.rows = [];
+      const source = usable.length > 1 ? `${name} › ${sh.sheet}` : name;
+      const { clean, problems, stats } = await cleanRows(projected, seen, 2, s.id);
+      await insertClean(db, s.id, clean);
+      await insertProblems(db, s.id, source, problems);
+      fileStats.push({ name: source, ...stats });
+      for (const k of Object.keys(total) as (keyof CleanStats)[]) total[k] += stats[k];
+    }
+    const skipped = sheets.filter((sh) => !usable.includes(sh)).map((sh) => sh.sheet);
     const prev = toInfo(s).stats;
     await db.from("rw_sessions").update({
       file_count: s.file_count + 1,
-      stats: { files: [...prev.files, { name, ...stats }] },
+      stats: { files: [...prev.files.map((f) => ({ ...f })), ...fileStats] },
     }).eq("id", s.id);
-    return { ok: true, name, stats };
+    return { ok: true, name, stats: total, sheets: usable.map((sh) => sh.sheet), skippedSheets: skipped };
   });
 
 export const getReview = createServerFn({ method: "POST" })
@@ -272,12 +293,14 @@ export const getLines = createServerFn({ method: "POST" })
     const s = await requireSession(db, data.token);
     const cache = await loadReasonCache(db, s.id);
     const lines: Line[] = [];
+    let aiUnavailable = false;
     for (let from = 0; ; from += 1000) {
       const { data: rows } = await db.from("rw_order_lines")
         .select("order_ref,platform,product_id,product_name,category,order_date,price,quantity,discount,payment_type,returned,returned_qty,return_reason")
         .eq("session_id", s.id).order("id").range(from, from + 999);
       for (const { return_reason, ...r } of rows ?? []) {
         const c = r.returned ? resolveReason(return_reason, r.category, cache) : null;
+        if (r.returned && needsAi(return_reason, r.category, cache)) aiUnavailable = true;
         lines.push({
           ...r, price: Number(r.price), discount: Number(r.discount),
           reason_category: c?.theme ?? null, reason_label: c?.issue_label ?? null, reason_confidence: c?.confidence ?? null,
@@ -285,7 +308,6 @@ export const getLines = createServerFn({ method: "POST" })
       }
       if (!rows || rows.length < 1000) break;
     }
-    const aiUnavailable = lines.some((l) => l.reason_category === UNCLASSIFIED);
     return { info: toInfo(s), lines, aiUnavailable };
   });
 
