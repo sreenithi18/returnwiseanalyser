@@ -181,7 +181,7 @@ export function groupRates(lines: Line[], key: "category" | "platform") {
   }).sort((a, b) => b.returnRate - a.returnRate);
 }
 
-export interface CrossCell { unitsSold: number; returnedUnits: number; returnRate: number; returnLoss: number }
+export interface CrossCell { unitsSold: number; returnedUnits: number; returnRate: number; returnLoss: number; topReason: string | null }
 /**
  * Return rate for every category x platform pair (same formula as kpis: returned units / units sold).
  * Rows = categories sorted by return loss, columns = platforms sorted by units sold; a missing pair is null.
@@ -203,7 +203,7 @@ export function crossRates(lines: Line[]) {
     const ls = cells.get(`${category}\u0000${platform}`);
     if (!ls) return null;
     const k = kpis(ls);
-    return { unitsSold: k.unitsSold, returnedUnits: k.returnedUnits, returnRate: k.returnRate, returnLoss: k.returnLoss };
+    return { unitsSold: k.unitsSold, returnedUnits: k.returnedUnits, returnRate: k.returnRate, returnLoss: k.returnLoss, topReason: reasonCounts(ls)[0]?.reason ?? null };
   };
   return { categories, platforms, rows: categories.map((c) => ({ category: c, cells: platforms.map((p) => cell(c, p)), total: kpis(lines.filter((l) => l.category === c)) })), totals: platforms.map((p) => kpis(lines.filter((l) => l.platform === p))) };
 }

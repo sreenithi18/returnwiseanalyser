@@ -14,8 +14,10 @@ const fill = (rate: number) => {
   return `color-mix(in oklch, ${TONE_VAR[tone]} ${tone === "good" ? 18 : tone === "warn" ? 24 : 26}%, transparent)`;
 };
 const inr = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
+/** Short Indian-style rupees for a cell: ₹950, ₹8.3K, ₹1.2L. */
+const inrShort = (n: number) => (n >= 1e5 ? `₹${(n / 1e5).toFixed(1)}L` : n >= 1e3 ? `₹${(n / 1e3).toFixed(1)}K` : `₹${Math.round(n)}`);
 const tip = (cat: string, plat: string, c: CrossCell) =>
-  `${cat} on ${plat}: ${pct(c.returnRate)} (${c.returnedUnits} of ${c.unitsSold} units returned), loss ${inr(c.returnLoss)}${c.unitsSold < MIN_UNITS ? ` · few sales (under ${MIN_UNITS} units)` : ""}`;
+  `${cat} on ${plat}: ${pct(c.returnRate)} returned (${c.returnedUnits} of ${c.unitsSold} units), ${inr(c.returnLoss)} lost${c.topReason ? `, mostly "${c.topReason}"` : ""}${c.unitsSold < MIN_UNITS ? ` · few sales (under ${MIN_UNITS} units)` : ""}`;
 
 /** Return rate for each category on each platform: shows whether a platform is bad for everything or only for some categories. */
 export function CategoryPlatformGrid({ lines }: { lines: Line[] }) {
@@ -23,26 +25,30 @@ export function CategoryPlatformGrid({ lines }: { lines: Line[] }) {
   if (rows.length < 1 || platforms.length < 1) return null;
 
   const solid = rows.flatMap((r) => r.cells.map((c, i) => ({ cat: r.category, plat: platforms.at(i)!, c }))).filter((x) => x.c && x.c.unitsSold >= MIN_UNITS) as { cat: string; plat: string; c: CrossCell }[];
+  const all = rows.flatMap((r) => r.cells.map((c, i) => ({ cat: r.category, plat: platforms.at(i)!, c }))).filter((x) => x.c) as { cat: string; plat: string; c: CrossCell }[];
+  /** "Fix first" = the biggest rupee loss (any sample size: money lost is money lost). */
+  const leak = all.reduce<(typeof all)[number] | null>((w, x) => (!w || x.c.returnLoss > w.c.returnLoss ? x : w), null);
+  /** Highest rate only among cells with enough sales to trust. */
   const worst = solid.reduce<(typeof solid)[number] | null>((w, x) => (!w || x.c.returnRate > w.c.returnRate ? x : w), null);
-  const best = solid.reduce<(typeof solid)[number] | null>((b, x) => (!b || x.c.returnRate < b.c.returnRate ? x : b), null);
   const hasFaded = rows.some((r) => r.cells.some((c) => c && c.unitsSold < MIN_UNITS));
 
   return (
     <Card>
       <h2 className="flex items-center gap-1 font-semibold">{RATE_LABEL} by category and platform <InfoTip tip={`${RATE_TIP} Each cell uses only that category's orders on that platform. Hover a cell for units and loss.`} /></h2>
-      {worst && best && worst !== best && (
-        <p className="mt-1 text-sm">
-          Highest: <span className={`font-semibold ${RATE_TONE_CLASS[rateTone(worst.c.returnRate)]}`}>{worst.cat} on {worst.plat}, {pct(worst.c.returnRate)}</span>
-          <span className="text-muted-foreground"> · lowest: {best.cat} on {best.plat}, {pct(best.c.returnRate)}</span>
+      <p className="mt-1 text-sm text-muted-foreground">Colour = return rate (how often) · ₹ = money lost (how much). Rows sorted by ₹ loss. Hover a cell for units and the main reason.</p>
+      {leak && leak.c.returnLoss > 0 && (
+        <p className="mt-2 text-sm">
+          Fix first (biggest ₹ loss): <span className="font-semibold">{leak.cat} on {leak.plat}, {inr(leak.c.returnLoss)}</span> <span className="text-muted-foreground">({pct(leak.c.returnRate)} returned{leak.c.topReason ? `, mostly ${leak.c.topReason}` : ""})</span>
+          {worst && worst !== leak && <span className="text-muted-foreground"> · highest rate: {worst.cat} on {worst.plat}, {pct(worst.c.returnRate)}</span>}
         </p>
       )}
       <div className="mt-4 overflow-x-auto">
-        <table className="w-full min-w-[460px] border-separate border-spacing-1.5 text-sm">
+        <table className="w-full min-w-[460px] table-fixed border-separate border-spacing-1.5 text-sm">
           <thead>
             <tr className="text-xs text-muted-foreground">
-              <th className="px-2 py-1 text-left font-semibold">Category</th>
+              <th className="w-[22%] px-2 py-1 text-left font-semibold">Category</th>
               {platforms.map((p) => <th key={p} className="px-2 py-1 font-semibold">{p}</th>)}
-              <th className="px-2 py-1 font-semibold">All</th>
+              <th className="w-[12%] px-2 py-1 font-semibold">All</th>
             </tr>
           </thead>
           <tbody>
@@ -53,12 +59,13 @@ export function CategoryPlatformGrid({ lines }: { lines: Line[] }) {
                   const plat = platforms.at(i)!;
                   if (!c) return <td key={plat} className="rounded-lg text-center text-xs text-muted-foreground">–</td>;
                   const faded = c.unitsSold < MIN_UNITS;
-                  const isWorst = worst?.cat === r.category && worst?.plat === plat;
+                  const isLeak = leak?.cat === r.category && leak?.plat === plat;
                   return (
                     <td key={plat} title={tip(r.category, plat, c)} aria-label={tip(r.category, plat, c)}
-                      className={`h-14 rounded-lg text-center align-middle ${faded ? "border border-dashed border-foreground/30" : ""} ${isWorst ? "ring-2 ring-offset-1 ring-[var(--bad-text)]" : ""}`}
+                      className={`h-16 rounded-lg text-center align-middle ${faded ? "border border-dashed border-foreground/30" : ""} ${isLeak ? "ring-2 ring-offset-1 ring-foreground" : ""}`}
                       style={{ background: fill(c.returnRate) }}>
                       <span className="block text-base font-bold tabular text-foreground">{pct(c.returnRate)}</span>
+                      <span className="block text-[11px] text-muted-foreground tabular">{inrShort(c.returnLoss)} lost</span>
                       {faded && <span className="block text-[11px] text-muted-foreground">few sales</span>}
                     </td>
                   );
@@ -79,7 +86,7 @@ export function CategoryPlatformGrid({ lines }: { lines: Line[] }) {
         <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded" style={{ background: fill(0.15) }} />10–20%</span>
         <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded" style={{ background: fill(0.3) }} />above 20%</span>
         {hasFaded && <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded border border-dashed border-foreground/30" />few sales = under {MIN_UNITS} units sold (one return moves the rate a lot; not used for highest/lowest)</span>}
-        <span>Hover a cell for units and ₹ loss.</span>
+        <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded ring-2 ring-foreground" />outlined = fix first</span>
       </div>
     </Card>
   );
