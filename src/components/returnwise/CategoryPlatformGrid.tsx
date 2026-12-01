@@ -5,15 +5,13 @@ import { rateTone, RATE_TONE_CLASS, type RateTone } from "@/lib/returnwise/color
 import { pct } from "@/lib/returnwise/client";
 import { MIN_ORDER_LINES_FOR_PROBLEMATIC } from "@/lib/returnwise/config";
 
-/** Below this many units sold in a cell, one return swings the rate a lot: the cell is shown faded. */
+/** Below this many units sold in a cell, one return swings the rate a lot: the cell is tagged "few sales". */
 const MIN_UNITS = MIN_ORDER_LINES_FOR_PROBLEMATIC;
 const TONE_VAR: Record<RateTone, string> = { good: "var(--good-text)", warn: "var(--warn-text)", bad: "var(--bad-text)" };
-/** Fill strength grows with the rate inside each band, so a 21% and a 40% red cell look different. */
-const fill = (rate: number, faded: boolean) => {
+/** Colour = return rate only: one flat fill per band, exactly as in the key. */
+const fill = (rate: number) => {
   const tone = rateTone(rate);
-  const strength = Math.min(1, rate / 0.35);
-  const mix = Math.round((tone === "good" ? 12 : tone === "warn" ? 18 : 22) + strength * 20) * (faded ? 0.45 : 1);
-  return `color-mix(in oklch, ${TONE_VAR[tone]} ${mix}%, transparent)`;
+  return `color-mix(in oklch, ${TONE_VAR[tone]} ${tone === "good" ? 18 : tone === "warn" ? 24 : 26}%, transparent)`;
 };
 const inr = (n: number) => "₹" + Math.round(n).toLocaleString("en-IN");
 const tip = (cat: string, plat: string, c: CrossCell) =>
@@ -58,9 +56,10 @@ export function CategoryPlatformGrid({ lines }: { lines: Line[] }) {
                   const isWorst = worst?.cat === r.category && worst?.plat === plat;
                   return (
                     <td key={plat} title={tip(r.category, plat, c)} aria-label={tip(r.category, plat, c)}
-                      className={`h-14 rounded-lg text-center align-middle ${faded ? "border border-dashed border-border" : ""} ${isWorst ? "ring-2 ring-offset-1 ring-[var(--bad-text)]" : ""}`}
-                      style={{ background: fill(c.returnRate, faded) }}>
-                      <span className={`text-base font-bold tabular ${faded ? "text-muted-foreground" : "text-foreground"}`}>{pct(c.returnRate)}</span>
+                      className={`h-14 rounded-lg text-center align-middle ${faded ? "border border-dashed border-foreground/30" : ""} ${isWorst ? "ring-2 ring-offset-1 ring-[var(--bad-text)]" : ""}`}
+                      style={{ background: fill(c.returnRate) }}>
+                      <span className="block text-base font-bold tabular text-foreground">{pct(c.returnRate)}</span>
+                      {faded && <span className="block text-[11px] text-muted-foreground">few sales</span>}
                     </td>
                   );
                 })}
@@ -76,10 +75,10 @@ export function CategoryPlatformGrid({ lines }: { lines: Line[] }) {
         </table>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-        <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded" style={{ background: fill(0.06, false) }} />under 10%</span>
-        <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded" style={{ background: fill(0.15, false) }} />10–20%</span>
-        <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded" style={{ background: fill(0.3, false) }} />above 20%</span>
-        {hasFaded && <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded border border-dashed border-border" />faded = under {MIN_UNITS} units sold</span>}
+        <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded" style={{ background: fill(0.06) }} />under 10%</span>
+        <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded" style={{ background: fill(0.15) }} />10–20%</span>
+        <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded" style={{ background: fill(0.3) }} />above 20%</span>
+        {hasFaded && <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded border border-dashed border-foreground/30" />few sales = under {MIN_UNITS} units sold (one return moves the rate a lot; not used for highest/lowest)</span>}
         <span>Hover a cell for units and ₹ loss.</span>
       </div>
     </Card>
