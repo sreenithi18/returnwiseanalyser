@@ -8,6 +8,7 @@ import { Boxes, IndianRupee, Layers, Percent, ShoppingBag, TrendingDown, Undo2, 
 import { AnalysisPage, type AnalysisCtx } from "@/components/returnwise/AnalysisPage";
 import { Card, StateMessage } from "@/components/returnwise/AppShell";
 import { Amount } from "@/components/returnwise/Amount";
+import { CategoryPlatformGrid } from "@/components/returnwise/CategoryPlatformGrid";
 import { groupRates, issueCounts, kpis, monthlyTrend, reasonCounts, type Line } from "@/lib/returnwise/analytics";
 import { colorFor } from "@/lib/returnwise/colors";
 import { pct } from "@/lib/returnwise/client";
@@ -189,6 +190,7 @@ function Dashboard({ lines, all, colors }: AnalysisCtx) {
           </Card>
         ))}
       </div>
+      <CategoryPlatformGrid lines={lines} />
     </div>
   );
 }

@@ -181,6 +181,33 @@ export function groupRates(lines: Line[], key: "category" | "platform") {
   }).sort((a, b) => b.returnRate - a.returnRate);
 }
 
+export interface CrossCell { unitsSold: number; returnedUnits: number; returnRate: number; returnLoss: number }
+/**
+ * Return rate for every category x platform pair (same formula as kpis: returned units / units sold).
+ * Rows = categories sorted by return loss, columns = platforms sorted by units sold; a missing pair is null.
+ */
+export function crossRates(lines: Line[]) {
+  const cells = new Map<string, Line[]>();
+  for (const l of lines) {
+    const k = `${l.category}\u0000${l.platform}`;
+    (cells.get(k) ?? cells.set(k, []).get(k)!).push(l);
+  }
+  const catLoss = new Map<string, number>(), platUnits = new Map<string, number>();
+  for (const l of lines) {
+    catLoss.set(l.category, (catLoss.get(l.category) ?? 0) + (l.returned ? netUnitPrice(l.price, l.discount) * l.returned_qty : 0));
+    platUnits.set(l.platform, (platUnits.get(l.platform) ?? 0) + l.quantity);
+  }
+  const categories = [...catLoss].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([c]) => c);
+  const platforms = [...platUnits].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([p]) => p);
+  const cell = (category: string, platform: string): CrossCell | null => {
+    const ls = cells.get(`${category}\u0000${platform}`);
+    if (!ls) return null;
+    const k = kpis(ls);
+    return { unitsSold: k.unitsSold, returnedUnits: k.returnedUnits, returnRate: k.returnRate, returnLoss: k.returnLoss };
+  };
+  return { categories, platforms, rows: categories.map((c) => ({ category: c, cells: platforms.map((p) => cell(c, p)), total: kpis(lines.filter((l) => l.category === c)) })), totals: platforms.map((p) => kpis(lines.filter((l) => l.platform === p))) };
+}
+
 export function monthlyTrend(lines: Line[]) {
   return monthsIn(lines).map((m) => {
     const k = kpis(filterMonth(lines, m));

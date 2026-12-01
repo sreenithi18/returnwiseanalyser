@@ -6,7 +6,7 @@ import { filterMonth, kpis, netUnitPrice, topProblematic, type Line } from "@/li
 import { generateDemoRows } from "@/lib/returnwise/demo";
 import { deletionNotice, fmtDate, inrShort, shortId } from "@/lib/returnwise/format";
 import { rateTone } from "@/lib/returnwise/colors";
-import { productStats } from "@/lib/returnwise/analytics";
+import { crossRates, productStats } from "@/lib/returnwise/analytics";
 
 const base = { Platform: "amazon", Order_ID: "A1", Product_ID: "p1", Product_Name: " Kurti ", Product_Category: "Fashion", Order_Date: "05/10/2026", Price: 1000, Quantity: 2, Return_Status: "Returned", Returned_Quantity: 1, Discount_Applied: 10, Return_Reason: "size chota" };
 
@@ -172,5 +172,24 @@ describe("ReturnWise rules", () => {
     expect(parseDate("01/05/2026")[0]).toBe("2026-05-01");
     expect(parseDate("January")[0]).toBeNull();
     expect(parseDate("January 2026")[0]).toBeNull();
+  });
+
+  it("category x platform: each cell = that pair's returned units / units sold", () => {
+    const L = (o: Partial<Line>): Line => ({
+      order_ref: "o", platform: "Amazon", product_id: "p", product_name: "P", category: "Fashion", order_date: "2026-10-05",
+      price: 100, quantity: 1, discount: 0, payment_type: null, returned: false, returned_qty: 0, reason_category: null, ...o,
+    });
+    const lines = [
+      L({ order_ref: "a", quantity: 4, returned: true, returned_qty: 1 }),
+      L({ order_ref: "b", platform: "Meesho", quantity: 2, returned: true, returned_qty: 2 }),
+      L({ order_ref: "c", category: "Home", quantity: 5 }),
+    ];
+    const x = crossRates(lines);
+    expect(x.categories).toEqual(["Fashion", "Home"]);
+    expect(x.platforms).toEqual(["Amazon", "Meesho"]);
+    expect(x.rows[0]!.cells.map((c) => c?.returnRate)).toEqual([0.25, 1]);
+    expect(x.rows[1]!.cells[1]).toBeNull();
+    expect(x.rows[0]!.total.returnRate).toBeCloseTo(3 / 6);
+    expect(x.totals.map((t) => t.returnRate)).toEqual([1 / 9, 1]);
   });
 });
